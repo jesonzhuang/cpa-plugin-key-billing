@@ -270,6 +270,35 @@ func (a *App) setKeyConcurrency(req ManagementRequest) ManagementResponse {
 	return JSONResponse(http.StatusOK, struct{}{})
 }
 
+// Setting the limit also lifts an existing block; resetKeyContextBlock lifts one
+// without changing the configured limit.
+func (a *App) setKeyContextLimit(req ManagementRequest) ManagementResponse {
+	var body struct {
+		Scope string `json:"scope"`
+		Limit int64  `json:"context_limit"`
+	}
+	if errDecode := decodeStrict(req.Body, &body); errDecode != nil {
+		return errorResponse(errDecode)
+	}
+	if errSet := a.store.SetContextLimit(body.Scope, body.Limit); errSet != nil {
+		return errorResponse(errSet)
+	}
+	return JSONResponse(http.StatusOK, struct{}{})
+}
+
+func (a *App) resetKeyContextBlock(req ManagementRequest) ManagementResponse {
+	var body struct {
+		Scope string `json:"scope"`
+	}
+	if errDecode := decodeStrict(req.Body, &body); errDecode != nil {
+		return errorResponse(errDecode)
+	}
+	if errReset := a.store.ResetContextBlock(body.Scope); errReset != nil {
+		return errorResponse(errReset)
+	}
+	return JSONResponse(http.StatusOK, struct{}{})
+}
+
 // The UI supplies the configured keys; only their hashes and masks are retained.
 func (a *App) syncKeys(req ManagementRequest) ManagementResponse {
 	var body struct {

@@ -13,6 +13,12 @@
       "%d"
     ]
   },
+  "Context limit must be an integer from 0 to %d": {
+    "key": "backend.context_limit_must_be_an_integer_from_0_to_value",
+    "formats": [
+      "%d"
+    ]
+  },
   "API key %q does not exist": {
     "key": "backend.api_key_value_does_not_exist",
     "formats": [

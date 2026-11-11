@@ -14,6 +14,7 @@
 ## Features
 
 - Limit spending, tokens, requests, and concurrency per API key, or share quotas across keys
+- Set an input context token limit per API key; a request above the limit blocks that key's following requests until an operator resets or raises the limit
 - Use USD or CNY pricing, long-context tiers, and reference prices from [models.dev](https://models.dev/)
 - Control model and upstream credential access through routing rules
 - Admin and self-service dashboards with separate usage statistics for each key

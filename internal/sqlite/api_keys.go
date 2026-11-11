@@ -12,12 +12,16 @@ import (
 const insertKey = `
 INSERT INTO api_keys (
 	scope, preview, label, in_config, deleted_at, plan_id, concurrency_limit,
+	context_limit, context_blocked_at, context_blocked_tokens,
 	cycles_json, route_bindings_json
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(scope) DO UPDATE SET
 	preview = excluded.preview, label = excluded.label, in_config = excluded.in_config,
 	deleted_at = excluded.deleted_at, plan_id = excluded.plan_id,
 	concurrency_limit = excluded.concurrency_limit,
+	context_limit = excluded.context_limit,
+	context_blocked_at = excluded.context_blocked_at,
+	context_blocked_tokens = excluded.context_blocked_tokens,
 	cycles_json = excluded.cycles_json,
 	route_bindings_json = excluded.route_bindings_json`
 
@@ -39,6 +43,7 @@ func saveKey(tx *sql.Tx, scope string, key *billing.KeyState) error {
 	}
 	_, errKey := tx.Exec(insertKey,
 		scope, key.Preview, key.Label, key.InConfig, nanos(key.DeletedAt), key.PlanID, key.ConcurrencyLimit,
+		key.ContextLimit, nanos(key.ContextBlockedAt), key.ContextBlockedTokens,
 		string(rawCycles), string(bindings))
 	if errKey != nil {
 		return fmt.Errorf("Save API key %s: %w", scope, errKey)
@@ -54,6 +59,7 @@ func (d *DB) loadKeys(state *billing.State) error {
 	}
 	rows, errQuery := d.db.Query(`
 		SELECT scope, preview, label, in_config, deleted_at, plan_id, concurrency_limit,
+			context_limit, context_blocked_at, context_blocked_tokens,
 			cycles_json, route_bindings_json
 		FROM api_keys`)
 	if errQuery != nil {
@@ -65,10 +71,12 @@ func (d *DB) loadKeys(state *billing.State) error {
 			scope        string
 			key          billing.KeyState
 			deletedAt    int64
+			blockedAt    int64
 			cyclesJSON   string
 			bindingsJSON string
 		)
 		if errScan := rows.Scan(&scope, &key.Preview, &key.Label, &key.InConfig, &deletedAt, &key.PlanID, &key.ConcurrencyLimit,
+			&key.ContextLimit, &blockedAt, &key.ContextBlockedTokens,
 			&cyclesJSON, &bindingsJSON); errScan != nil {
 			return fmt.Errorf("Read API key list: %w", errScan)
 		}
@@ -76,6 +84,7 @@ func (d *DB) loadKeys(state *billing.State) error {
 			return fmt.Errorf("API key identifier and masked preview are required")
 		}
 		key.DeletedAt = timeAt(deletedAt)
+		key.ContextBlockedAt = timeAt(blockedAt)
 		if err := json.Unmarshal([]byte(cyclesJSON), &key.Cycles); err != nil {
 			return fmt.Errorf("Read quota cycles: %w", err)
 		}

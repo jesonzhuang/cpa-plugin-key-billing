@@ -56,11 +56,29 @@ func migrateSchema(tx *sql.Tx, version int, storedHeaders StoredQuotaHeaders) er
 	if version <= 23 {
 		steps = append(steps, migrateCurrencies)
 	}
-	steps = append(steps, migrateSharedQuotas)
+	if version <= 25 {
+		steps = append(steps, migrateContextLimits)
+	}
+	if version <= 24 {
+		steps = append(steps, migrateSharedQuotas)
+	}
 	for _, step := range steps {
 		if err := step(tx); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// Schema 26 caps the input context one request may use per API key. Zero keeps
+// existing keys unlimited, so the migration only adds columns.
+func migrateContextLimits(tx *sql.Tx) error {
+	_, err := tx.Exec(`
+		ALTER TABLE api_keys ADD COLUMN context_limit INTEGER NOT NULL DEFAULT 0;
+		ALTER TABLE api_keys ADD COLUMN context_blocked_at INTEGER NOT NULL DEFAULT 0;
+		ALTER TABLE api_keys ADD COLUMN context_blocked_tokens INTEGER NOT NULL DEFAULT 0;`)
+	if err != nil {
+		return fmt.Errorf("Add API key context limits: %w", err)
 	}
 	return nil
 }

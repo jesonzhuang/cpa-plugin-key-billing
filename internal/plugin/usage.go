@@ -277,6 +277,20 @@ func resolveTotal(total, expected int64) (int64, bool) {
 	return total, total == expected
 }
 
+// usageContextInputTokens is the prompt size of one request. Cache reads and
+// writes occupy the context window even when the provider reports them
+// separately, so the normalized input total is preferred; accounting the plugin
+// could not classify falls back to the raw upstream input count.
+func usageContextInputTokens(record UsageRecord, breakdown billing.TokenBreakdown) int64 {
+	if breakdown.Valid() && breakdown.Quality != billing.TokenAccountingInconsistent && breakdown.Input.TotalTokens > 0 {
+		return breakdown.Input.TotalTokens
+	}
+	if record.Detail.InputTokens > 0 {
+		return record.Detail.InputTokens
+	}
+	return 0
+}
+
 func checkedTokenSum(values ...int64) (int64, bool) {
 	var total int64
 	for _, value := range values {

@@ -47,10 +47,16 @@ type KeyState struct {
 	//
 	// Key records are permanent: historical events resolve their scope to the
 	// preview and label here, even after the key leaves CPA's configuration.
-	InConfig         bool          `json:"in_config,omitempty"`
-	DeletedAt        time.Time     `json:"deleted_at,omitzero"`
-	PlanID           string        `json:"plan_id,omitempty"`
-	ConcurrencyLimit int           `json:"concurrency_limit,omitempty"`
-	RouteBindings    RouteBindings `json:"route_bindings"`
-	Cycles           QuotaCycles   `json:"cycles"`
+	InConfig         bool      `json:"in_config,omitempty"`
+	DeletedAt        time.Time `json:"deleted_at,omitzero"`
+	PlanID           string    `json:"plan_id,omitempty"`
+	ConcurrencyLimit int       `json:"concurrency_limit,omitempty"`
+	// ContextLimit caps one request's input context in tokens; 0 means unlimited.
+	ContextLimit int64 `json:"context_limit,omitempty"`
+	// ContextBlockedAt records the first reported request that exceeded
+	// ContextLimit. Following requests are refused until an operator resets it.
+	ContextBlockedAt     time.Time     `json:"context_blocked_at,omitzero"`
+	ContextBlockedTokens int64         `json:"context_blocked_tokens,omitempty"`
+	RouteBindings        RouteBindings `json:"route_bindings"`
+	Cycles               QuotaCycles   `json:"cycles"`
 }

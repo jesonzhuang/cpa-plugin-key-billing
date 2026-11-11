@@ -46,7 +46,8 @@ func TestOldKeyPreviewRepairPreservesHistoryAndCanBeResolved(t *testing.T) {
 	state.Plans = []billing.Plan{{ID: "plan", Currency: billing.USD, Windows: []billing.QuotaWindow{{ID: "default", Name: "额度", Amount: 10, PeriodSeconds: 3600}}}}
 	state.Keys[scope] = &billing.KeyState{
 		Preview: billing.PreviewKey(apiKey), Label: "Legacy", PlanID: "plan",
-		ConcurrencyLimit: 3, DeletedAt: time.Unix(100, 0), Cycles: map[string]billing.QuotaCycle{"default": {PlanID: "plan", StartAt: time.Unix(1, 0), EndAt: time.Unix(3601, 0), Spending: billing.Spending{USD: 2}}},
+		ConcurrencyLimit: 3, ContextLimit: 128000, ContextBlockedAt: time.Unix(200, 0), ContextBlockedTokens: 200000,
+		DeletedAt: time.Unix(100, 0), Cycles: map[string]billing.QuotaCycle{"default": {PlanID: "plan", StartAt: time.Unix(1, 0), EndAt: time.Unix(3601, 0), Spending: billing.Spending{USD: 2}}},
 		RouteBindings: billing.RouteBindings{RouteRule: billing.RouteRule{Models: []string{"gpt-5.5"}}},
 	}
 	mustSave(t, database, state, billing.Changes{AllKeys: true, Plans: true,
@@ -59,6 +60,7 @@ func TestOldKeyPreviewRepairPreservesHistoryAndCanBeResolved(t *testing.T) {
 		key := mustLoad(t, database).State.Keys[scope]
 		if key == nil || key.Preview != billing.UnknownKeyPreview || key.Label != "Legacy" ||
 			key.PlanID != "plan" || key.ConcurrencyLimit != 3 || key.Cycles["default"].Spending.USD != 2 ||
+			key.ContextLimit != 128000 || !key.ContextBlockedAt.Equal(time.Unix(200, 0)) || key.ContextBlockedTokens != 200000 ||
 			!key.DeletedAt.Equal(time.Unix(100, 0)) || len(key.RouteBindings.Models) != 1 {
 			t.Fatalf("preview repair changed key state: %+v", key)
 		}

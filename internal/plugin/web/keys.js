@@ -1,5 +1,8 @@
 const CONCURRENCY_OPTIONS = [0, 1, 2, 3, 5, 10, 20, 50];
 const CUSTOM_CONCURRENCY = "__custom__";
+const CONTEXT_LIMIT_OPTIONS = [0, 8000, 16000, 32000, 64000, 128000, 200000, 256000, 512000, 1000000];
+const CUSTOM_CONTEXT_LIMIT = "__custom__";
+const MAX_CONTEXT_LIMIT = 10000000;
 const CALLER_SCOPE_SALT = "cli-proxy-api:caller-scope:v1\u0000";
 
 const keySelection = createTableSelection({
@@ -38,6 +41,30 @@ function concurrencyLimit(raw) {
   return limit;
 }
 
+function contextLimit(raw) {
+  const value = String(raw ?? "").trim();
+  const limit = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(limit) || limit > MAX_CONTEXT_LIMIT)
+    throw new UIError(m("ui.context_limit_must_be_an_integer_from_0_to_10000000"));
+  return limit;
+}
+
+function formatContextLimit(limit) {
+  const value = Number(limit || 0);
+  if (!value) return m("ui.unlimited");
+  if (value % 1000000 === 0) return value / 1000000 + "M";
+  if (value % 1000 === 0) return value / 1000 + "K";
+  return String(value);
+}
+
+async function saveContextLimit(view, raw) {
+  const limit = contextLimit(raw);
+  await submitKeyChange(view.scope, async () => {
+    await mutateAdmin("POST", "/keys/context-limit", { scope: view.scope, context_limit: limit });
+    notify(limit ? m("ui.context_limit_updated_to_value", { v0: formatContextLimit(limit) }) : m("ui.context_limit_removed"));
+  });
+}
+
 function writeKeyPlan(scope, planID) {
   return writeAdmin("POST", planID ? "/keys/bind" : "/keys/unbind", { scope, ...(planID ? { plan_id: planID } : {}) });
 }
@@ -73,6 +100,20 @@ function renderKeySelectionActions(keys) {
             )
           : setSelectedConcurrency(keys, value)
     ),
+    keySelection.select(
+      m("ui.context_limit"),
+      [
+        ...CONTEXT_LIMIT_OPTIONS.map((limit) => el("option", { value: String(limit), text: formatContextLimit(limit) })
+        ),
+        el("option", { value: CUSTOM_CONTEXT_LIMIT, text: m("ui.enter_manually") })
+      ],
+      (value) =>
+        value === CUSTOM_CONTEXT_LIMIT
+          ? openActionDialog(m("ui.set_context_limit"), m("ui.enter_an_integer_from_0_to_10000000_use_0_for_unlimited"), "0", (raw) =>
+              setSelectedContextLimit(keys, raw)
+            )
+          : setSelectedContextLimit(keys, value)
+    ),
     keySelection.action(m("ui.routing_rules"), keys, (selected) =>
       editKeyRoutes(selected, (bindings) =>
         keySelection.run(selected, (key) => writeAdmin("PUT", "/keys/routes", { scope: key.scope, bindings }), {
@@ -88,6 +129,14 @@ function setSelectedConcurrency(keys, raw) {
   return keySelection.run(keys, (key) => writeAdmin("POST", "/keys/concurrency", { scope: key.scope, concurrency_limit: limit }), {
     keepSelection: true,
     success: limit ? m("ui.concurrency_limit_updated_to_value", { v0: limit }) : m("ui.concurrency_limit_removed")
+  });
+}
+
+function setSelectedContextLimit(keys, raw) {
+  const limit = contextLimit(raw);
+  return keySelection.run(keys, (key) => writeAdmin("POST", "/keys/context-limit", { scope: key.scope, context_limit: limit }), {
+    keepSelection: true,
+    success: limit ? m("ui.context_limit_updated_to_value", { v0: formatContextLimit(limit) }) : m("ui.context_limit_removed")
   });
 }
 
@@ -132,6 +181,7 @@ function renderKeys() {
       m("ui.subscription_plans"),
       m("ui.routing_rules"),
       m("ui.concurrency_limit"),
+      m("ui.context_limit"),
       m("ui.subscription_quota"),
       m("ui.status"),
       m("ui.actions")
@@ -210,6 +260,42 @@ function renderKeys() {
         el("span", { class: "small muted", text: m("ui.current_value", { v0: int(view.current_concurrency) }) })
       );
 
+      const currentContextLimit = Number(view.context_limit || 0);
+      const contextValues = CONTEXT_LIMIT_OPTIONS.includes(currentContextLimit)
+        ? CONTEXT_LIMIT_OPTIONS
+        : [...CONTEXT_LIMIT_OPTIONS, currentContextLimit].sort((a, b) => a - b);
+      const contextLimitSelect = el(
+        "ui-select",
+        {
+          "aria-label": m("ui.context_limit_for_value", { v0: name }),
+          disabled: deleted || saving,
+          onchange: (event) =>
+            guard(async () => {
+              const value = event.target.value;
+              event.target.value = String(currentContextLimit);
+              if (value === CUSTOM_CONTEXT_LIMIT) {
+                openActionDialog(
+                  m("ui.set_context_limit"),
+                  m("ui.enter_an_integer_from_0_to_10000000_use_0_for_unlimited"),
+                  String(currentContextLimit),
+                  (raw) => saveContextLimit(view, raw)
+                );
+                return;
+              }
+              await saveContextLimit(view, value);
+            })
+        },
+        contextValues.map((limit) =>
+          el("option", {
+            value: String(limit),
+            selected: limit === currentContextLimit,
+            text: formatContextLimit(limit)
+          })
+        ),
+        el("option", { value: CUSTOM_CONTEXT_LIMIT, text: m("ui.enter_manually") })
+      );
+      const contextLimit = el("div", { class: "concurrency-editor" }, contextLimitSelect);
+
       return el(
         "tr",
         { class: deleted ? "key-deleted" : "" },
@@ -228,6 +314,7 @@ function renderKeys() {
         el("td", {}, select),
         el("td", {}, renderKeyRoutes(view)),
         el("td", {}, concurrency),
+        el("td", {}, contextLimit),
         el("td", {}, usage),
         el(
           "td",
@@ -238,13 +325,36 @@ function renderKeys() {
                 text: m("ui.deleted"),
                 "data-tip": m("ui.removed_from_cpa_configuration_on_value", { v0: new Date(view.deleted_at).toLocaleString(locale()) })
               })
-            : view.blocked
-              ? el("span", { class: "tag bad", text: m("ui.quota_exhausted") })
-              : el("span", { class: "tag " + (view.unlimited ? "plain" : "ok"), text: view.unlimited ? m("ui.unlimited") : m("ui.active") })
+            : view.context_blocked_at
+              ? el("span", {
+                  class: "tag bad",
+                  text: m("ui.context_limit_exceeded"),
+                  "data-tip": m("ui.context_limit_exceeded_note", {
+                    v0: int(view.context_blocked_tokens),
+                    v1: int(view.context_limit)
+                  })
+                })
+              : view.blocked
+                ? el("span", { class: "tag bad", text: m("ui.quota_exhausted") })
+                : el("span", { class: "tag " + (view.unlimited ? "plain" : "ok"), text: view.unlimited ? m("ui.unlimited") : m("ui.active") })
         ),
         el(
           "td",
           { class: "small" },
+          view.context_blocked_at
+            ? el("button", {
+                class: "link",
+                text: m("ui.reset_context_limit_block"),
+                disabled: saving,
+                onclick: () =>
+                  guard(async () => {
+                    await submitKeyChange(view.scope, async () => {
+                      await mutateAdmin("POST", "/keys/context-block", { scope: view.scope });
+                      notify(m("ui.context_limit_block_reset"));
+                    });
+                  })
+              })
+            : null,
           el("button", {
             class: "link",
             text: m("ui.reset"),

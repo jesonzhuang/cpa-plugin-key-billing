@@ -14,12 +14,15 @@ type KeyView struct {
 	InConfig  bool      `json:"in_config"`
 	DeletedAt time.Time `json:"deleted_at,omitzero"`
 
-	PlanID             string            `json:"plan_id,omitempty"`
-	PlanName           string            `json:"plan_name,omitempty"`
-	ConcurrencyLimit   int               `json:"concurrency_limit"`
-	CurrentConcurrency int               `json:"current_concurrency"`
-	RouteBindings      RouteBindings     `json:"route_bindings"`
-	RouteNames         map[string]string `json:"route_names"`
+	PlanID               string            `json:"plan_id,omitempty"`
+	PlanName             string            `json:"plan_name,omitempty"`
+	ConcurrencyLimit     int               `json:"concurrency_limit"`
+	CurrentConcurrency   int               `json:"current_concurrency"`
+	ContextLimit         int64             `json:"context_limit"`
+	ContextBlockedAt     time.Time         `json:"context_blocked_at,omitzero"`
+	ContextBlockedTokens int64             `json:"context_blocked_tokens,omitempty"`
+	RouteBindings        RouteBindings     `json:"route_bindings"`
+	RouteNames           map[string]string `json:"route_names"`
 	QuotaView
 }
 
@@ -61,18 +64,21 @@ func (s *Store) keyView(state *State, scope string, key *KeyState, plan *Plan, n
 		routeNames[id] = route.Name
 	}
 	return KeyView{
-		Scope:              scope,
-		Preview:            key.Preview,
-		Label:              key.Label,
-		InConfig:           key.InConfig,
-		DeletedAt:          key.DeletedAt,
-		PlanID:             key.PlanID,
-		PlanName:           planName,
-		QuotaView:          quotaView(key.Cycles, plan, s.cfg.CNYPerUSD, now),
-		ConcurrencyLimit:   key.ConcurrencyLimit,
-		CurrentConcurrency: s.activeByScope[scope],
-		RouteBindings:      key.RouteBindings.clone(),
-		RouteNames:         routeNames,
+		Scope:                scope,
+		Preview:              key.Preview,
+		Label:                key.Label,
+		InConfig:             key.InConfig,
+		DeletedAt:            key.DeletedAt,
+		PlanID:               key.PlanID,
+		PlanName:             planName,
+		QuotaView:            quotaView(key.Cycles, plan, s.cfg.CNYPerUSD, now),
+		ConcurrencyLimit:     key.ConcurrencyLimit,
+		CurrentConcurrency:   s.activeByScope[scope],
+		ContextLimit:         key.ContextLimit,
+		ContextBlockedAt:     key.ContextBlockedAt,
+		ContextBlockedTokens: key.ContextBlockedTokens,
+		RouteBindings:        key.RouteBindings.clone(),
+		RouteNames:           routeNames,
 	}
 }
 

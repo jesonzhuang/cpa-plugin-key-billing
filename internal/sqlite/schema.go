@@ -79,6 +79,9 @@ CREATE TABLE api_keys (
 	deleted_at            INTEGER NOT NULL DEFAULT 0,
 	plan_id               TEXT    NOT NULL DEFAULT '',
 	concurrency_limit     INTEGER NOT NULL DEFAULT 0,
+	context_limit         INTEGER NOT NULL DEFAULT 0,
+	context_blocked_at    INTEGER NOT NULL DEFAULT 0,
+	context_blocked_tokens INTEGER NOT NULL DEFAULT 0,
 	cycles_json           TEXT    NOT NULL DEFAULT '{}',
 	route_bindings_json   TEXT    NOT NULL DEFAULT '{}'
 );

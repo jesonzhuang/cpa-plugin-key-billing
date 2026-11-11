@@ -36,6 +36,8 @@ const (
 	routeKeysReset              = "/keys/reset"
 	routeKeysLabel              = "/keys/label"
 	routeKeysConcurrency        = "/keys/concurrency"
+	routeKeysContextLimit       = "/keys/context-limit"
+	routeKeysContextBlock       = "/keys/context-block"
 	routeKeysSync               = "/keys/sync"
 	routeCredentialsSync        = "/credentials/sync"
 	routeEvents                 = "/events"
@@ -90,6 +92,8 @@ var managementEndpoints = []managementEndpoint{
 	{http.MethodPost, routeKeysReset, "Reset subscription quotas for selected API keys", (*App).resetKeys},
 	{http.MethodPost, routeKeysLabel, "Set API key label", (*App).labelKey},
 	{http.MethodPost, routeKeysConcurrency, "Set API key concurrency limit", (*App).setKeyConcurrency},
+	{http.MethodPost, routeKeysContextLimit, "Set API key context limit", (*App).setKeyContextLimit},
+	{http.MethodPost, routeKeysContextBlock, "Reset API key context-limit block", (*App).resetKeyContextBlock},
 	{http.MethodPost, routeKeysSync, "Sync API keys from CLIProxyAPI", (*App).syncKeys},
 	{http.MethodPost, routeCredentialsSync, "Sync configured credentials", (*App).syncConfiguredCredentials},
 	{http.MethodGet, routeEventKeys, "View API keys in the event time range", (*App).eventKeys},

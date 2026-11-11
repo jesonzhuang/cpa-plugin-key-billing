@@ -126,6 +126,11 @@ func (a *App) interceptBeforeAuth(raw []byte) ([]byte, error) {
 
 	// Reject disallowed models before quota checks can open a subscription period.
 	if !helper {
+		// A block set by an earlier request's reported context size refuses every
+		// following request until an operator resets the limit.
+		if block := a.store.ContextBlockState(scope); block.Blocked {
+			return OKEnvelope(contextLimitBlockedResponse(req.SourceFormat, block))
+		}
 		a.rememberRequestOrigin(req, scope, endpoint)
 		routing := a.store.ResolveRouting(scope, req.Model, req.RequestedModel)
 		a.beginRouteLog(req.RequestID, scope, routing)
@@ -220,6 +225,21 @@ func routingErrorResponse(sourceFormat, code, message string) RequestInterceptRe
 	return RequestInterceptResponse{Terminate: true, StatusCode: http.StatusServiceUnavailable, ResponseHeaders: http.Header{"Content-Type": []string{"application/json; charset=utf-8"}}, ResponseBody: refusalBody(sourceFormat, refusal{anthropicType: "api_error", openaiType: "server_error", openaiCode: code}, message)}
 }
 
+// A context-limit block needs an operator, so it carries no Retry-After.
+func contextLimitBlockedResponse(sourceFormat string, block billing.ContextBlock) RequestInterceptResponse {
+	message := fmt.Sprintf(
+		"API key is blocked because a request used %d input tokens, exceeding its context limit of %d tokens. Reset the context limit in CPA Key Billing before retrying.",
+		block.Used, block.Limit)
+	return RequestInterceptResponse{
+		Terminate:  true,
+		StatusCode: http.StatusForbidden,
+		ResponseHeaders: http.Header{
+			"Content-Type": []string{"application/json; charset=utf-8"},
+		},
+		ResponseBody: refusalBody(sourceFormat, contextLimitBlockedError, message),
+	}
+}
+
 func (a *App) handleUsage(raw []byte) ([]byte, error) {
 	var record UsageRecord
 	if errUnmarshal := json.Unmarshal(raw, &record); errUnmarshal != nil {
@@ -262,6 +282,12 @@ func (a *App) handleUsage(raw []byte) ([]byte, error) {
 		a.store.RecordUsageError(event, recordError)
 	} else {
 		a.store.RecordUsage(event)
+	}
+	// The over-limit request has already run; this only refuses what follows.
+	if block, newlyBlocked := a.store.EnforceContextLimit(scope, usageContextInputTokens(record, event.Breakdown)); newlyBlocked {
+		a.store.AddPluginLog(billing.PluginLogInfo,
+			"API key %s exceeded its context limit on model %q: %d input tokens > %d; following requests are blocked",
+			event.KeyPreview, event.UpstreamModel, block.Used, block.Limit)
 	}
 	a.observeCredentialUsage(record.AuthIndex, record.AuthType, event.Account)
 	return OKEnvelope(struct{}{})
@@ -406,6 +432,11 @@ var (
 		anthropicType: "permission_error",
 		openaiType:    "permission_error",
 		openaiCode:    "insufficient_quota",
+	}
+	contextLimitBlockedError = refusal{
+		anthropicType: "permission_error",
+		openaiType:    "permission_error",
+		openaiCode:    "context_limit_exceeded",
 	}
 )
 

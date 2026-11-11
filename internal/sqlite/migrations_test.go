@@ -11,6 +11,69 @@ import (
 	"cpa-key-billing/internal/billing"
 )
 
+func TestContextLimitMigrationRunsOnThePreviousSchemaVersion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v25.db")
+	raw, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	// A v25 database already carries the shared-quota columns; the step for
+	// those must not run again while the new columns are added.
+	if _, err := raw.Exec(`CREATE TABLE api_keys (scope TEXT PRIMARY KEY, preview TEXT NOT NULL DEFAULT '');
+		CREATE TABLE plans (position INTEGER PRIMARY KEY, shared_quota INTEGER NOT NULL DEFAULT 0);
+		INSERT INTO api_keys (scope, preview) VALUES ('scope-a', 'sk-…a');`); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := raw.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateSchema(tx, 25, nil); err != nil {
+		tx.Rollback()
+		t.Fatalf("migrateSchema(25) error = %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	var limit int64
+	if err := raw.QueryRow("SELECT context_limit FROM api_keys WHERE scope = 'scope-a'").Scan(&limit); err != nil || limit != 0 {
+		t.Fatalf("context_limit = %d, err = %v; want 0", limit, err)
+	}
+}
+
+func TestContextLimitMigrationAddsUnlimitedDefaults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v25.db")
+	raw, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	if _, err := raw.Exec(`CREATE TABLE api_keys (scope TEXT PRIMARY KEY, preview TEXT NOT NULL DEFAULT '');
+		INSERT INTO api_keys (scope, preview) VALUES ('scope-a', 'sk-…a');`); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := raw.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateContextLimits(tx); err != nil {
+		tx.Rollback()
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	var limit, blockedAt, blockedTokens int64
+	if err := raw.QueryRow(`SELECT context_limit, context_blocked_at, context_blocked_tokens
+		FROM api_keys WHERE scope = 'scope-a'`).Scan(&limit, &blockedAt, &blockedTokens); err != nil {
+		t.Fatal(err)
+	}
+	if limit != 0 || blockedAt != 0 || blockedTokens != 0 {
+		t.Fatalf("migrated key = limit %d, blocked at %d, tokens %d; want unlimited", limit, blockedAt, blockedTokens)
+	}
+}
+
 func TestV12PriceMigrationPreservesModelIDsAndHistory(t *testing.T) {
 	for _, modelIDs := range [][]string{
 		{"model-a", "model-b"},
